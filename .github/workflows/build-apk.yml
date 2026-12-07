@@ -14,17 +14,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - run: npm ci
+      - name: Buat project React Native
+        run: npx --yes @react-native-community/cli@latest init Tasbih --pm npm --skip-git-init
+
+      - name: Pasang dependensi dan App.js
+        working-directory: Tasbih
+        run: |
+          npm install @react-native-async-storage/async-storage react-native-keep-awake
+          rm -f App.tsx App.js
+          cp ../App.js App.js
+          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.VIBRATE" />#' android/app/src/main/AndroidManifest.xml
 
       - name: Build release APK
-        working-directory: android
+        working-directory: Tasbih/android
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
@@ -32,4 +40,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: tasbih-apk
-          path: android/app/build/outputs/apk/release/*.apk
+          path: Tasbih/android/app/build/outputs/apk/release/*.apk
