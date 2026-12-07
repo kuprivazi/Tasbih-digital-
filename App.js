@@ -1,60 +1,53 @@
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  View,
-  Text,
-  Pressable,
-  StatusBar,
-  StyleSheet,
-  Vibration,
-} from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, Pressable, StatusBar, StyleSheet, Vibration } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import KeepAwake from 'react-native-keep-awake';
 
-const STORAGE_KEY = 'tasbih:count';
+const KEY = 'tasbih:count';
 
 export default function App() {
   const [count, setCount] = useState(0);
-  const loaded = useRef(false);
+  const countRef = useRef(0);
+  const timer = useRef(null);
 
-  useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then((v) => {
-        if (v) setCount(parseInt(v, 10) || 0);
-      })
-      .catch(() => {})
-      .finally(() => {
-        loaded.current = true;
-      });
+  // Simpan ke penyimpanan hanya setelah berhenti mengetuk 0,8 detik (hemat tenaga)
+  const save = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      AsyncStorage.setItem(KEY, String(countRef.current)).catch(() => {});
+    }, 800);
   }, []);
 
   useEffect(() => {
-    if (loaded.current) {
-      AsyncStorage.setItem(STORAGE_KEY, String(count)).catch(() => {});
-    }
-  }, [count]);
+    AsyncStorage.getItem(KEY)
+      .then((v) => {
+        const n = parseInt(v, 10) || 0;
+        countRef.current = n;
+        setCount(n);
+      })
+      .catch(() => {});
+    return () => clearTimeout(timer.current);
+  }, []);
 
-  // onPressIn: terhitung saat jari menyentuh, jadi ketukan cepat tidak terlewat
-  const tap = () => {
-    setCount((c) => c + 1);
+  const tap = useCallback(() => {
+    countRef.current += 1;
+    setCount(countRef.current);
     Vibration.vibrate(12);
-  };
+    save();
+  }, [save]);
 
-  const reset = () => {
-    Vibration.vibrate(60);
+  const reset = useCallback(() => {
+    countRef.current = 0;
     setCount(0);
-  };
+    Vibration.vibrate(60);
+    save();
+  }, [save]);
 
   return (
     <View style={styles.root}>
       <StatusBar hidden />
-      <KeepAwake />
-
-      {/* 1/5 atas: counter, angka saja */}
       <Pressable style={styles.top} onLongPress={reset} delayLongPress={1500}>
         <Text style={styles.number}>{count}</Text>
       </Pressable>
-
-      {/* 4/5 bawah: area ketuk */}
       <Pressable style={styles.tapZone} onPressIn={tap} />
     </View>
   );
@@ -65,7 +58,7 @@ const styles = StyleSheet.create({
   top: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   tapZone: { flex: 4, backgroundColor: '#000' },
   number: {
-    color: '#9C7F2A', // emas redup
+    color: '#9C7F2A',
     fontSize: 64,
     fontFamily: 'monospace',
     fontWeight: '200',
