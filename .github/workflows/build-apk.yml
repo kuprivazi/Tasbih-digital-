@@ -26,7 +26,7 @@ jobs:
       - name: Pasang App.js dan dependensi
         working-directory: Tasbih
         run: |
-          npm install @react-native-async-storage/async-storage
+          npm install @react-native-async-storage/async-storage react-native-live-audio-stream
           rm -f App.tsx App.js
           cp ../App.js App.js
 
@@ -34,7 +34,7 @@ jobs:
         working-directory: Tasbih
         run: |
           # Izin getar
-          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.VIBRATE" />#' android/app/src/main/AndroidManifest.xml
+          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />#' android/app/src/main/AndroidManifest.xml
 
           # Layar tetap menyala (bawaan Android, tanpa library tambahan)
           MAIN=$(find android/app/src/main -name MainActivity.kt)
