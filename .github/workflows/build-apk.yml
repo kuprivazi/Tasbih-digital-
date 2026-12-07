@@ -45,6 +45,19 @@ jobs:
           sed -i 's/\(enableProguardInReleaseBuilds = \)false/\1true/' android/app/build.gradle
           sed -i '/minifyEnabled enableProguardInReleaseBuilds/a \            shrinkResources enableProguardInReleaseBuilds' android/app/build.gradle
 
+      - name: Pasang logo sebagai ikon aplikasi
+        working-directory: Tasbih
+        run: |
+          sudo apt-get install -y imagemagick
+          RES=android/app/src/main/res
+          rm -f $RES/mipmap-*/ic_launcher*.webp $RES/mipmap-*/ic_launcher*.png
+          for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            D=${pair%%:*}; S=${pair##*:}; C=$((S/2))
+            mkdir -p $RES/mipmap-$D
+            convert ../logo.jpg -resize ${S}x${S} $RES/mipmap-$D/ic_launcher.png
+            convert ../logo.jpg -resize ${S}x${S} -alpha set \( -size ${S}x${S} xc:none -fill white -draw "circle $C,$C $C,0" \) -compose DstIn -composite $RES/mipmap-$D/ic_launcher_round.png
+          done
+
       - name: Build release APK (arm64 saja)
         working-directory: Tasbih/android
         run: |
