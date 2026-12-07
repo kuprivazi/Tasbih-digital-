@@ -10,11 +10,22 @@ import {
   Easing,
   BackHandler,
   PermissionsAndroid,
+  ScrollView,
+  TextInput,
+  Switch,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const KEY = 'tasbih:count';
 const KEY_SENS = 'tasbih:sens';
+const KEY_TARGET = 'tasbih:target';
+const KEY_VTAP = 'tasbih:vtap';
+const KEY_VTARGET = 'tasbih:vtarget';
+
+const MAX_TARGET = 10000;
+const TARGET_PATTERN = [0, 400, 150, 400]; // getar saat target tercapai
+const TARGET_MUTE_MS = 1700; // mode suara: abaikan mic sebentar agar getaran tidak terhitung
+
 const DROPS = 4;
 const SIZE = 230;
 const GOLD = '212,175,55';
@@ -78,6 +89,10 @@ export default function App() {
   const [sens, setSens] = useState('sedang');
   const [msg, setMsg] = useState('');
   const [count, setCount] = useState(0);
+  const [targetText, setTargetText] = useState('');
+  const [vTap, setVTap] = useState(true);
+  const [vTarget, setVTarget] = useState(true);
+  const [showSet, setShowSet] = useState(false);
 
   const countRef = useRef(0);
   const saveTimer = useRef(null);
@@ -85,9 +100,13 @@ export default function App() {
   const nextDrop = useRef(0);
   const zone = useRef({ w: 300, h: 500 });
   const sensRef = useRef('sedang');
+  const targetRef = useRef(0); // 0 = bebas, tanpa target
+  const vTapRef = useRef(true);
+  const vTargetRef = useRef(true);
+  const muteUntil = useRef(0);
   const det = useRef({ floor: 300, prev: 0, last: 0 });
 
-  // Simpan hanya setelah berhenti mengetuk 0,8 detik (hemat tenaga)
+  // Simpan hitungan hanya setelah berhenti mengetuk 0,8 detik (hemat tenaga)
   const save = useCallback(() => {
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
@@ -102,10 +121,26 @@ export default function App() {
         const n = parseInt(c, 10) || 0;
         countRef.current = n;
         setCount(n);
+
         const sv = await AsyncStorage.getItem(KEY_SENS);
         if (sv && SENS[sv]) {
           setSens(sv);
           sensRef.current = sv;
+        }
+
+        const tg = parseInt(await AsyncStorage.getItem(KEY_TARGET), 10);
+        if (tg >= 1 && tg <= MAX_TARGET) {
+          targetRef.current = tg;
+          setTargetText(String(tg));
+        }
+
+        if ((await AsyncStorage.getItem(KEY_VTAP)) === '0') {
+          vTapRef.current = false;
+          setVTap(false);
+        }
+        if ((await AsyncStorage.getItem(KEY_VTARGET)) === '0') {
+          vTargetRef.current = false;
+          setVTarget(false);
         }
       } catch (e) {}
     })();
@@ -134,12 +169,19 @@ export default function App() {
     countRef.current += 1;
     setCount(countRef.current);
     save();
+    // Target tercapai -> HP bergetar (hanya jika target diisi dan getar target aktif)
+    const tg = targetRef.current;
+    if (tg && countRef.current === tg && vTargetRef.current) {
+      muteUntil.current = Date.now() + TARGET_MUTE_MS;
+      Vibration.vibrate(TARGET_PATTERN);
+    }
   }, [save]);
 
   const reset = useCallback(() => {
     countRef.current = 0;
     setCount(0);
-    if (mode === 'layar') Vibration.vibrate(60); // mode suara: tanpa getar agar mic tidak salah baca
+    // mode suara: tanpa getar agar mic tidak salah baca
+    if (mode === 'layar' && vTapRef.current) Vibration.vibrate(60);
     save();
   }, [mode, save]);
 
@@ -149,7 +191,7 @@ export default function App() {
       if (mode !== 'layar') return;
       const { locationX, locationY } = e.nativeEvent;
       playDrop(locationX, locationY);
-      Vibration.vibrate(12);
+      if (vTapRef.current) Vibration.vibrate(12);
       bump();
     },
     [mode, playDrop, bump]
@@ -158,6 +200,7 @@ export default function App() {
   // Ketuk suara: baca keras-lemahnya suara dari mikrofon, tidak merekam/menyimpan suara
   const onChunk = useCallback(
     (b64) => {
+      if (Date.now() < muteUntil.current) return; // sedang bergetar karena target tercapai
       const s = global.atob(b64);
       const n = s.length >> 1;
       if (!n) return;
@@ -219,6 +262,29 @@ export default function App() {
     AsyncStorage.setItem(KEY_SENS, s).catch(() => {});
   };
 
+  // Target: hanya angka 1 sampai 10000; kosong = bebas
+  const ubahTarget = (t) => {
+    let d = t.replace(/[^0-9]/g, '').replace(/^0+/, '');
+    if (d.length > 5) d = d.slice(0, 5);
+    if (d && parseInt(d, 10) > MAX_TARGET) d = String(MAX_TARGET);
+    setTargetText(d);
+    const n = d ? parseInt(d, 10) : 0;
+    targetRef.current = n;
+    AsyncStorage.setItem(KEY_TARGET, String(n)).catch(() => {});
+  };
+
+  const ubahVTap = (v) => {
+    setVTap(v);
+    vTapRef.current = v;
+    AsyncStorage.setItem(KEY_VTAP, v ? '1' : '0').catch(() => {});
+  };
+
+  const ubahVTarget = (v) => {
+    setVTarget(v);
+    vTargetRef.current = v;
+    AsyncStorage.setItem(KEY_VTARGET, v ? '1' : '0').catch(() => {});
+  };
+
   const pilihMode = async (m) => {
     setMsg('');
     if (m === 'suara') {
@@ -228,15 +294,23 @@ export default function App() {
         return;
       }
     }
+    setShowSet(false);
     setMode(m);
   };
 
   // ---------- Popup pilihan ----------
   if (mode === null) {
+    const trackColor = { false: '#1c1707', true: '#6f5a1d' };
     return (
       <View style={styles.root}>
         <StatusBar hidden />
-        <View style={styles.popupWrap}>
+        <ScrollView contentContainerStyle={styles.popupScroll} keyboardShouldPersistTaps="handled">
+          <View style={styles.headRow}>
+            <Pressable style={styles.setBtn} onPress={() => setShowSet((v) => !v)}>
+              <Text style={styles.setBtnText}>Pengaturan</Text>
+            </Pressable>
+          </View>
+
           <View style={styles.card}>
             <Text style={styles.title}>Pilih cara mengetuk</Text>
 
@@ -265,7 +339,56 @@ export default function App() {
 
             {!!msg && <Text style={styles.msg}>{msg}</Text>}
           </View>
-        </View>
+
+          <View style={[styles.card, styles.cardGap]}>
+            <Text style={styles.title}>Target hitungan (opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={targetText}
+              onChangeText={ubahTarget}
+              keyboardType="number-pad"
+              maxLength={5}
+              placeholder="Bebas, tanpa target"
+              placeholderTextColor="#5C4D1E"
+              selectionColor="#D4AF37"
+            />
+            <Text style={styles.hint}>
+              Isi 1 sampai 10000. HP bergetar saat target tercapai. Kosongkan jika ingin bebas.
+            </Text>
+          </View>
+
+          {showSet && (
+            <View style={[styles.card, styles.cardGap]}>
+              <Text style={styles.title}>Pengaturan getar</Text>
+
+              <View style={styles.row}>
+                <View style={styles.rowText}>
+                  <Text style={styles.optTitle}>Getar tiap ketukan</Text>
+                  <Text style={styles.optSub}>Hanya untuk Ketuk Layar</Text>
+                </View>
+                <Switch
+                  value={vTap}
+                  onValueChange={ubahVTap}
+                  trackColor={trackColor}
+                  thumbColor={vTap ? '#D4AF37' : '#5C4D1E'}
+                />
+              </View>
+
+              <View style={styles.row}>
+                <View style={styles.rowText}>
+                  <Text style={styles.optTitle}>Getar saat target tercapai</Text>
+                  <Text style={styles.optSub}>Berlaku di kedua cara mengetuk</Text>
+                </View>
+                <Switch
+                  value={vTarget}
+                  onValueChange={ubahVTarget}
+                  trackColor={trackColor}
+                  thumbColor={vTarget ? '#D4AF37' : '#5C4D1E'}
+                />
+              </View>
+            </View>
+          )}
+        </ScrollView>
       </View>
     );
   }
@@ -319,7 +442,16 @@ const styles = StyleSheet.create({
     letterSpacing: 4,
   },
 
-  popupWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  popupScroll: { alignItems: 'center', paddingHorizontal: 24, paddingTop: 24, paddingBottom: 48 },
+  headRow: { width: '100%', maxWidth: 380, alignItems: 'flex-end', marginBottom: 10 },
+  setBtn: {
+    borderWidth: 1,
+    borderColor: `rgba(${GOLD},0.35)`,
+    borderRadius: 12,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+  },
+  setBtnText: { color: '#9C7F2A', fontSize: 12 },
   card: {
     width: '100%',
     maxWidth: 380,
@@ -329,6 +461,7 @@ const styles = StyleSheet.create({
     borderColor: `rgba(${GOLD},0.35)`,
     padding: 20,
   },
+  cardGap: { marginTop: 14 },
   title: { color: '#B8962E', fontSize: 18, textAlign: 'center', marginBottom: 16 },
   opt: {
     borderWidth: 1,
@@ -355,4 +488,18 @@ const styles = StyleSheet.create({
   chipText: { color: '#7A6525', fontSize: 13 },
   chipTextOn: { color: '#D4AF37' },
   msg: { color: '#C0553A', fontSize: 13, marginTop: 12, textAlign: 'center' },
+
+  input: {
+    borderWidth: 1,
+    borderColor: `rgba(${GOLD},0.45)`,
+    borderRadius: 14,
+    color: '#D4AF37',
+    fontSize: 20,
+    textAlign: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  hint: { color: '#7A6525', fontSize: 12, marginTop: 10, textAlign: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
+  rowText: { flex: 1, paddingRight: 12 },
 });
