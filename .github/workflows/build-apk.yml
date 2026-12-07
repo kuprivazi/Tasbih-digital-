@@ -23,19 +23,33 @@ jobs:
       - name: Buat project React Native
         run: npx --yes @react-native-community/cli@latest init Tasbih --pm npm --skip-git-init
 
-      - name: Pasang dependensi dan App.js
+      - name: Pasang App.js dan dependensi
         working-directory: Tasbih
         run: |
-          npm install @react-native-async-storage/async-storage react-native-keep-awake
+          npm install @react-native-async-storage/async-storage
           rm -f App.tsx App.js
           cp ../App.js App.js
+
+      - name: Izin getar, layar selalu menyala, dan mode ringan
+        working-directory: Tasbih
+        run: |
+          # Izin getar
           sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.VIBRATE" />#' android/app/src/main/AndroidManifest.xml
 
-      - name: Build release APK
+          # Layar tetap menyala (bawaan Android, tanpa library tambahan)
+          MAIN=$(find android/app/src/main -name MainActivity.kt)
+          sed -i '/^package /a import android.os.Bundle' "$MAIN"
+          sed -i '/^class MainActivity/a \  override fun onCreate(savedInstanceState: Bundle?) {\n    super.onCreate(savedInstanceState)\n    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)\n  }\n' "$MAIN"
+
+          # Perkecil APK: minify kode + buang resource tak terpakai
+          sed -i 's/\(enableProguardInReleaseBuilds = \)false/\1true/' android/app/build.gradle
+          sed -i '/minifyEnabled enableProguardInReleaseBuilds/a \            shrinkResources enableProguardInReleaseBuilds' android/app/build.gradle
+
+      - name: Build release APK (arm64 saja)
         working-directory: Tasbih/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
 
       - uses: actions/upload-artifact@v4
         with:
