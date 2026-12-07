@@ -13,9 +13,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const KEY = 'tasbih:count';
 const DROPS = 4; // jumlah tetesan yang dipakai bergantian (ringan)
-const SIZE = 170;
-const RING = 'rgba(156,127,42,0.30)'; // emas sangat redup
-const FILL = 'rgba(156,127,42,0.05)';
+const SIZE = 230;
+const RING = 'rgba(212,175,55,0.70)'; // emas lembut, terlihat tapi tidak silau
+const FILL = 'rgba(212,175,55,0.12)';
 
 // Satu tetesan air: dua cincin tipis yang melebar lalu hilang
 const Drop = React.forwardRef((_, ref) => {
@@ -30,7 +30,7 @@ const Drop = React.forwardRef((_, ref) => {
       y.setValue(py - SIZE / 2);
       a.setValue(0);
       b.setValue(0);
-      const cfg = { toValue: 1, duration: 850, easing: Easing.out(Easing.quad), useNativeDriver: true };
+      const cfg = { toValue: 1, duration: 900, easing: Easing.out(Easing.quad), useNativeDriver: true };
       Animated.timing(a, cfg).start();
       Animated.timing(b, { ...cfg, delay: 150 }).start();
     },
@@ -132,7 +132,7 @@ const styles = StyleSheet.create({
     width: SIZE,
     height: SIZE,
     borderRadius: SIZE / 2,
-    borderWidth: 1.2,
+    borderWidth: 2,
     borderColor: RING,
   },
   ringFill: { backgroundColor: FILL },
