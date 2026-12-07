@@ -21,6 +21,16 @@ const KEY_SENS = 'tasbih:sens';
 const KEY_TARGET = 'tasbih:target';
 const KEY_VTAP = 'tasbih:vtap';
 const KEY_VTARGET = 'tasbih:vtarget';
+const KEY_HIST = 'tasbih:history';
+const MAX_HIST = 5;
+
+const BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const dua = (n) => (n < 10 ? '0' + n : '' + n);
+const fmtWaktu = (t) => {
+  const d = new Date(t);
+  return `${d.getDate()} ${BLN[d.getMonth()]}, ${dua(d.getHours())}:${dua(d.getMinutes())}`;
+};
+const fmtAngka = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
 const MAX_TARGET = 10000;
 const TARGET_PATTERN = [0, 400, 150, 400]; // getar saat target tercapai
@@ -93,6 +103,9 @@ export default function App() {
   const [vTap, setVTap] = useState(true);
   const [vTarget, setVTarget] = useState(true);
   const [showSet, setShowSet] = useState(false);
+  const [showSens, setShowSens] = useState(false); // kepekaan baru muncul setelah pilih Ketuk Suara
+  const [history, setHistory] = useState([]);
+  const [showHist, setShowHist] = useState(false);
 
   const countRef = useRef(0);
   const saveTimer = useRef(null);
@@ -104,6 +117,7 @@ export default function App() {
   const vTapRef = useRef(true);
   const vTargetRef = useRef(true);
   const muteUntil = useRef(0);
+  const historyRef = useRef([]);
   const det = useRef({ floor: 300, prev: 0, last: 0 });
 
   // Simpan hitungan hanya setelah berhenti mengetuk 0,8 detik (hemat tenaga)
@@ -142,6 +156,18 @@ export default function App() {
           vTargetRef.current = false;
           setVTarget(false);
         }
+
+        try {
+          const raw = await AsyncStorage.getItem(KEY_HIST);
+          const arr = raw ? JSON.parse(raw) : [];
+          if (Array.isArray(arr)) {
+            const ok = arr
+              .filter((h) => h && typeof h.n === 'number' && typeof h.t === 'number')
+              .slice(0, MAX_HIST);
+            historyRef.current = ok;
+            setHistory(ok);
+          }
+        } catch (e) {}
       } catch (e) {}
     })();
     return () => clearTimeout(saveTimer.current);
@@ -177,13 +203,21 @@ export default function App() {
     }
   }, [save]);
 
+  const addHistory = useCallback((n) => {
+    const next = [{ n, t: Date.now() }, ...historyRef.current].slice(0, MAX_HIST);
+    historyRef.current = next;
+    setHistory(next);
+    AsyncStorage.setItem(KEY_HIST, JSON.stringify(next)).catch(() => {});
+  }, []);
+
   const reset = useCallback(() => {
+    if (countRef.current > 0) addHistory(countRef.current); // catat hitungan sebelum direset
     countRef.current = 0;
     setCount(0);
     // mode suara: tanpa getar agar mic tidak salah baca
     if (mode === 'layar' && vTapRef.current) Vibration.vibrate(60);
     save();
-  }, [mode, save]);
+  }, [mode, save, addHistory]);
 
   // Ketuk layar
   const tapLayar = useCallback(
@@ -285,17 +319,34 @@ export default function App() {
     AsyncStorage.setItem(KEY_VTARGET, v ? '1' : '0').catch(() => {});
   };
 
-  const pilihMode = async (m) => {
+  const mulaiLayar = () => {
     setMsg('');
-    if (m === 'suara') {
-      const ok = await mintaIzinMic();
-      if (!ok) {
-        setMsg('Izin mikrofon diperlukan untuk Ketuk Suara');
-        return;
-      }
-    }
+    setShowSens(false);
     setShowSet(false);
-    setMode(m);
+    setMode('layar');
+  };
+
+  // Ketuk Suara: minta izin mic dulu, lalu tampilkan pilihan kepekaan
+  const bukaSuara = async () => {
+    setMsg('');
+    if (showSens) {
+      setShowSens(false);
+      return;
+    }
+    const ok = await mintaIzinMic();
+    if (!ok) {
+      setMsg('Izin mikrofon diperlukan untuk Ketuk Suara');
+      return;
+    }
+    setShowSens(true);
+  };
+
+  // Memilih kepekaan = langsung mulai mode suara
+  const mulaiSuara = (sv) => {
+    pilihSens(sv);
+    setShowSens(false);
+    setShowSet(false);
+    setMode('suara');
   };
 
   // ---------- Popup pilihan ----------
@@ -304,38 +355,42 @@ export default function App() {
     return (
       <View style={styles.root}>
         <StatusBar hidden />
-        <ScrollView contentContainerStyle={styles.popupScroll} keyboardShouldPersistTaps="handled">
-          <View style={styles.headRow}>
-            <Pressable style={styles.setBtn} onPress={() => setShowSet((v) => !v)}>
-              <Text style={styles.setBtnText}>Pengaturan</Text>
-            </Pressable>
-          </View>
-
+        <ScrollView
+          contentContainerStyle={styles.popupScroll}
+          keyboardShouldPersistTaps="handled"
+        >
           <View style={styles.card}>
             <Text style={styles.title}>Pilih cara mengetuk</Text>
 
-            <Pressable style={styles.opt} onPress={() => pilihMode('layar')}>
+            <Pressable style={[styles.opt, !showSens && styles.optLast]} onPress={mulaiLayar}>
               <Text style={styles.optTitle}>Ketuk Layar</Text>
               <Text style={styles.optSub}>Sentuh area gelap untuk menghitung</Text>
             </Pressable>
 
-            <Pressable style={styles.opt} onPress={() => pilihMode('suara')}>
+            <Pressable
+              style={[styles.opt, showSens && styles.optOn, !showSens && styles.optLast]}
+              onPress={bukaSuara}
+            >
               <Text style={styles.optTitle}>Ketuk Suara</Text>
               <Text style={styles.optSub}>Ketuk lantai atau meja, dibaca mikrofon</Text>
             </Pressable>
 
-            <Text style={styles.sensLabel}>Kepekaan suara</Text>
-            <View style={styles.chips}>
-              {['rendah', 'sedang', 'tinggi'].map((s) => (
-                <Pressable
-                  key={s}
-                  style={[styles.chip, sens === s && styles.chipOn]}
-                  onPress={() => pilihSens(s)}
-                >
-                  <Text style={[styles.chipText, sens === s && styles.chipTextOn]}>{s}</Text>
-                </Pressable>
-              ))}
-            </View>
+            {showSens && (
+              <>
+                <Text style={styles.sensLabel}>Kepekaan suara</Text>
+                <View style={styles.chips}>
+                  {['rendah', 'sedang', 'tinggi'].map((sv) => (
+                    <Pressable
+                      key={sv}
+                      style={[styles.chip, sens === sv && styles.chipOn]}
+                      onPress={() => mulaiSuara(sv)}
+                    >
+                      <Text style={[styles.chipText, sens === sv && styles.chipTextOn]}>{sv}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            )}
 
             {!!msg && <Text style={styles.msg}>{msg}</Text>}
           </View>
@@ -357,38 +412,65 @@ export default function App() {
             </Text>
           </View>
 
-          {showSet && (
-            <View style={[styles.card, styles.cardGap]}>
-              <Text style={styles.title}>Pengaturan getar</Text>
+          <Pressable style={styles.histBtn} onPress={() => setShowHist((v) => !v)}>
+            <Text style={styles.histBtnText}>Riwayat Tasbih</Text>
+          </Pressable>
 
-              <View style={styles.row}>
-                <View style={styles.rowText}>
-                  <Text style={styles.optTitle}>Getar tiap ketukan</Text>
-                  <Text style={styles.optSub}>Hanya untuk Ketuk Layar</Text>
-                </View>
-                <Switch
-                  value={vTap}
-                  onValueChange={ubahVTap}
-                  trackColor={trackColor}
-                  thumbColor={vTap ? '#D4AF37' : '#5C4D1E'}
-                />
-              </View>
-
-              <View style={styles.row}>
-                <View style={styles.rowText}>
-                  <Text style={styles.optTitle}>Getar saat target tercapai</Text>
-                  <Text style={styles.optSub}>Berlaku di kedua cara mengetuk</Text>
-                </View>
-                <Switch
-                  value={vTarget}
-                  onValueChange={ubahVTarget}
-                  trackColor={trackColor}
-                  thumbColor={vTarget ? '#D4AF37' : '#5C4D1E'}
-                />
-              </View>
+          {showHist && (
+            <View style={[styles.card, styles.histCard]}>
+              <Text style={styles.histLabel}>5 hitungan terakhir sebelum direset</Text>
+              {history.length === 0 ? (
+                <Text style={styles.hint}>Belum ada riwayat</Text>
+              ) : (
+                history.map((h, i) => (
+                  <View
+                    key={`${h.t}-${i}`}
+                    style={[styles.histRow, i < history.length - 1 && styles.histRowLine]}
+                  >
+                    <Text style={styles.histNum}>{fmtAngka(h.n)}</Text>
+                    <Text style={styles.histTime}>{fmtWaktu(h.t)}</Text>
+                  </View>
+                ))
+              )}
             </View>
           )}
         </ScrollView>
+
+        <Pressable style={styles.setBtn} onPress={() => setShowSet((v) => !v)}>
+          <Text style={styles.setBtnText}>Pengaturan</Text>
+        </Pressable>
+
+        {showSet && (
+          <View style={styles.setPanel}>
+            <Text style={styles.title}>Pengaturan getar</Text>
+
+            <View style={styles.row}>
+              <View style={styles.rowText}>
+                <Text style={styles.optTitle}>Getar tiap ketukan</Text>
+                <Text style={styles.optSub}>Hanya untuk Ketuk Layar</Text>
+              </View>
+              <Switch
+                value={vTap}
+                onValueChange={ubahVTap}
+                trackColor={trackColor}
+                thumbColor={vTap ? '#D4AF37' : '#5C4D1E'}
+              />
+            </View>
+
+            <View style={[styles.row, styles.rowLast]}>
+              <View style={styles.rowText}>
+                <Text style={styles.optTitle}>Getar saat target tercapai</Text>
+                <Text style={styles.optSub}>Berlaku di kedua cara mengetuk</Text>
+              </View>
+              <Switch
+                value={vTarget}
+                onValueChange={ubahVTarget}
+                trackColor={trackColor}
+                thumbColor={vTarget ? '#D4AF37' : '#5C4D1E'}
+              />
+            </View>
+          </View>
+        )}
       </View>
     );
   }
@@ -442,9 +524,17 @@ const styles = StyleSheet.create({
     letterSpacing: 4,
   },
 
-  popupScroll: { alignItems: 'center', paddingHorizontal: 24, paddingTop: 24, paddingBottom: 48 },
-  headRow: { width: '100%', maxWidth: 380, alignItems: 'flex-end', marginBottom: 10 },
+  popupScroll: {
+    flexGrow: 1,
+    justifyContent: 'center', // dua kotak popup di tengah layar
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    paddingVertical: 80,
+  },
   setBtn: {
+    position: 'absolute',
+    top: 24,
+    right: 24,
     borderWidth: 1,
     borderColor: `rgba(${GOLD},0.35)`,
     borderRadius: 12,
@@ -452,6 +542,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   setBtnText: { color: '#9C7F2A', fontSize: 12 },
+  setPanel: {
+    position: 'absolute',
+    top: 70,
+    right: 24,
+    left: 24,
+    maxWidth: 380,
+    alignSelf: 'flex-end',
+    backgroundColor: '#0A0A0A',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: `rgba(${GOLD},0.55)`,
+    padding: 20,
+    elevation: 8,
+  },
   card: {
     width: '100%',
     maxWidth: 380,
@@ -471,6 +575,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     marginBottom: 12,
   },
+  optLast: { marginBottom: 0 },
+  optOn: { borderColor: `rgba(${GOLD},0.9)`, backgroundColor: `rgba(${GOLD},0.08)` },
   optTitle: { color: '#D4AF37', fontSize: 17 },
   optSub: { color: '#7A6525', fontSize: 13, marginTop: 4 },
   sensLabel: { color: '#7A6525', fontSize: 13, marginTop: 6, marginBottom: 8 },
@@ -501,5 +607,29 @@ const styles = StyleSheet.create({
   },
   hint: { color: '#7A6525', fontSize: 12, marginTop: 10, textAlign: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
+  rowLast: { marginBottom: 0 },
   rowText: { flex: 1, paddingRight: 12 },
+
+  histBtn: {
+    width: '100%',
+    maxWidth: 380,
+    alignItems: 'center',
+    marginTop: 14,
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: `rgba(${GOLD},0.45)`,
+  },
+  histBtnText: { color: '#D4AF37', fontSize: 16 },
+  histCard: { marginTop: 10, paddingVertical: 14 },
+  histLabel: { color: '#7A6525', fontSize: 12, textAlign: 'center', marginBottom: 6 },
+  histRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+  },
+  histRowLine: { borderBottomWidth: 1, borderBottomColor: `rgba(${GOLD},0.15)` },
+  histNum: { color: '#D4AF37', fontSize: 18 },
+  histTime: { color: '#7A6525', fontSize: 13 },
 });
