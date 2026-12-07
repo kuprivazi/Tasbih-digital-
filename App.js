@@ -12,7 +12,6 @@ import {
   PermissionsAndroid,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import AudioStream from 'react-native-live-audio-stream';
 
 const KEY = 'tasbih:count';
 const KEY_SENS = 'tasbih:sens';
@@ -97,18 +96,19 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    AsyncStorage.multiGet([KEY, KEY_SENS])
-      .then((rows) => {
-        const n = parseInt(rows[0][1], 10) || 0;
+    (async () => {
+      try {
+        const c = await AsyncStorage.getItem(KEY);
+        const n = parseInt(c, 10) || 0;
         countRef.current = n;
         setCount(n);
-        const s = rows[1][1];
-        if (SENS[s]) {
-          setSens(s);
-          sensRef.current = s;
+        const sv = await AsyncStorage.getItem(KEY_SENS);
+        if (sv && SENS[sv]) {
+          setSens(sv);
+          sensRef.current = sv;
         }
-      })
-      .catch(() => {});
+      } catch (e) {}
+    })();
     return () => clearTimeout(saveTimer.current);
   }, []);
 
@@ -195,7 +195,9 @@ export default function App() {
     if (mode !== 'suara') return;
     det.current = { floor: 300, prev: 0, last: 0 };
     let sub;
+    let AudioStream = null;
     try {
+      AudioStream = require('react-native-live-audio-stream').default;
       AudioStream.init({ sampleRate: 16000, channels: 1, bitsPerSample: 16, audioSource: 1, bufferSize: 2048 });
       sub = AudioStream.on('data', onChunk);
       AudioStream.start();
@@ -205,7 +207,7 @@ export default function App() {
     }
     return () => {
       try {
-        AudioStream.stop();
+        if (AudioStream) AudioStream.stop();
       } catch (e) {}
       if (sub) sub.remove();
     };
